@@ -96,8 +96,16 @@
   <button id="playerClose" class="close" aria-label="Close">✕</button>
   <p class="eyebrow" id="playerTitle"></p>
   <p id="playerLine" class="line"></p>
-  <div class="bar"><i id="playerBar"></i></div>
-  <button id="playerPause" class="btn">Pause</button>
+  <div class="bar" id="playerBarWrap"><i id="playerBar"></i></div>
+  <div id="seek" class="seek hidden">
+    <input type="range" id="seekBar" min="0" max="1000" value="0" step="1" aria-label="Position in session">
+    <div class="times"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
+  </div>
+  <div class="ctrl">
+    <button id="back10" class="btn ghost skip hidden" aria-label="Back 10 seconds">−10s</button>
+    <button id="playerPause" class="btn">Pause</button>
+    <button id="fwd10" class="btn ghost skip hidden" aria-label="Forward 10 seconds">+10s</button>
+  </div>
 </div>
 
 <audio id="out" playsinline></audio>

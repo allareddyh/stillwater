@@ -156,13 +156,49 @@
     if (tr) startTrack(s, tr); else startSpeech(s);
   }
 
+  // ---- seek bar + 10 s skip (recorded tracks only) ----
+  const fmt = x => { x = Math.max(0, Math.round(x)); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
+  const trackDur = () => { const a = $('#narr'); return (a.duration && isFinite(a.duration)) ? a.duration : (P.tr ? P.tr.duration : 0); };
+  function paintSeek(t) {
+    const d = trackDur() || 1;
+    const p = Math.min(100, Math.max(0, t / d * 100));
+    const r = $('#seekBar');
+    r.value = Math.round(p * 10); r.style.setProperty('--p', p + '%');
+    $('#tNow').textContent = fmt(t); $('#tLeft').textContent = '-' + fmt(d - t);
+  }
+  function showSeek(on) {
+    ['#seek', '#back10', '#fwd10'].forEach(q => $(q).classList.toggle('hidden', !on));
+    $('#playerBarWrap').classList.toggle('hidden', on);
+  }
+  function skip(sec) {
+    if (P.mode !== 'track' || !P.running) return;
+    const a = $('#narr'); const d = trackDur();
+    a.currentTime = Math.min(Math.max(0, a.currentTime + sec), Math.max(0, d - 0.5));
+    paintSeek(a.currentTime);
+  }
+  $('#back10').onclick = () => skip(-10);
+  $('#fwd10').onclick = () => skip(10);
+  const seekEl = $('#seekBar');
+  seekEl.addEventListener('input', () => {            // dragging: preview the time, don't fight timeupdate
+    P.seeking = true;
+    const t = seekEl.value / 1000 * (trackDur() || 0);
+    seekEl.style.setProperty('--p', (seekEl.value / 10) + '%');
+    $('#tNow').textContent = fmt(t); $('#tLeft').textContent = '-' + fmt((trackDur() || 0) - t);
+  });
+  seekEl.addEventListener('change', () => {           // released: jump there
+    const a = $('#narr'); const d = trackDur();
+    if (P.mode === 'track' && P.running && d) a.currentTime = Math.min(seekEl.value / 1000 * d, Math.max(0, d - 0.5));
+    P.seeking = false;
+  });
+
   function startTrack(s, tr) {
     const a = $('#narr');
-    P.s = s; P.mode = 'track'; P.running = true; P.paused = false; P.done = false;
+    P.s = s; P.tr = tr; P.seeking = false; P.mode = 'track'; P.running = true; P.paused = false; P.done = false;
     P.t0 = Date.now(); P.cue = -1; P.startedMusic = false; P.token++;
     $('#playerTitle').textContent = s.title;
     $('#playerLine').textContent = '';
     $('#playerBar').style.width = '0%';
+    showSeek(true); paintSeek(0);
     $('#playerPause').textContent = 'Pause';
     $('#player').classList.remove('hidden');
     a.onerror = () => {
@@ -178,8 +214,12 @@
         const el = $('#playerLine'); el.style.opacity = 0;
         setTimeout(() => { el.textContent = k >= 0 ? tr.cues[k].text : ''; el.style.opacity = 1; }, 250);
       }
-      if (a.duration) $('#playerBar').style.width = (t / a.duration * 100) + '%';
+      if (!P.seeking) paintSeek(t);
+      if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && trackDur()) {
+        try { navigator.mediaSession.setPositionState({ duration: trackDur(), position: Math.min(t, trackDur()), playbackRate: 1 }); } catch (e) {}
+      }
     };
+    a.onloadedmetadata = () => paintSeek(a.currentTime);
     a.onended = finishSession;
     a.src = tr.file;
     const p = a.play(); if (p && p.catch) p.catch(() => {});
@@ -188,15 +228,16 @@
         navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: 'Stillwater' });
         navigator.mediaSession.setActionHandler('play', () => a.play());
         navigator.mediaSession.setActionHandler('pause', () => a.pause());
-        navigator.mediaSession.setActionHandler('seekbackward', () => { a.currentTime = Math.max(0, a.currentTime - 15); });
-        navigator.mediaSession.setActionHandler('seekforward', () => { a.currentTime = Math.min(a.duration || 1e9, a.currentTime + 15); });
+        navigator.mediaSession.setActionHandler('seekbackward', () => skip(-10));
+        navigator.mediaSession.setActionHandler('seekforward', () => skip(10));
+        try { navigator.mediaSession.setActionHandler('seekto', d => { if (d.seekTime != null) { a.currentTime = d.seekTime; paintSeek(a.currentTime); } }); } catch (e) {}
       } catch (e) {}
     }
   }
 
   function startSpeech(s) {
     Engine.init();
-    P.mode = 'speech';
+    P.mode = 'speech'; showSeek(false);
     P.s = s; P.idx = 0; P.paused = false; P.running = true; P.t0 = Date.now(); P.token++;
     $('#playerTitle').textContent = s.title;
     $('#playerLine').textContent = '';
@@ -240,6 +281,7 @@
     P.running = false; P.token++;
     $('#playerLine').textContent = 'Well done. Take a moment before you move on.';
     $('#playerBar').style.width = '100%';
+    showSeek(false); $('#playerBarWrap').classList.remove('hidden');
     $('#playerPause').textContent = 'Close';
     P.done = true;
     logPractice((Date.now() - P.t0) / 60000, 'session', P.s.id);
@@ -251,7 +293,7 @@
     P.token++; clearTimeout(P.timer);
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     const a = $('#narr');
-    a.onerror = null; a.ontimeupdate = null; a.onended = null;
+    a.onerror = null; a.ontimeupdate = null; a.onended = null; a.onloadedmetadata = null; P.seeking = false;
     a.pause(); a.removeAttribute('src'); a.load();
     const wasRunning = P.running;
     P.running = false; P.paused = false; P.done = false;
