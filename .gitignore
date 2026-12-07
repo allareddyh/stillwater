@@ -1,0 +1,4 @@
+audio/
+_site/
+tools/.voice_cache/
+__pycache__/

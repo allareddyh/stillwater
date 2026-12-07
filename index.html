@@ -28,13 +28,13 @@
     </header>
 
     <article class="card hero">
-      <p class="eyebrow">Today's session</p>
+      <p class="eyebrow" id="todayEye">Today's session</p>
       <h2 id="todayTitle"></h2>
       <p id="todayBlurb" class="muted"></p>
       <button id="playToday" class="btn primary">Begin · <span id="todayMin"></span> min</button>
     </article>
 
-    <h3>All sessions</h3>
+    <h3>Sessions</h3>
     <div id="sessionList"></div>
 
     <h3>Session settings</h3>
@@ -48,6 +48,7 @@
           <option value="1.4">Longer</option>
         </select>
       </label>
+      <p class="muted small" id="diag"></p>
       <p class="muted small" id="voiceHint">For a more natural voice on iPhone: Settings → Accessibility → Spoken Content → Voices → English, then download an Enhanced or Premium voice (Ava or Samantha work well).</p>
     </article>
   </section>

@@ -1,6 +1,6 @@
 // Stale-while-revalidate service worker: the app opens instantly and offline,
 // and picks up new versions on the next launch. Bump CACHE when you want a hard reset.
-const CACHE = 'stillwater-v2';
+const CACHE = 'stillwater-v3';
 const ASSETS = [
   './', 'index.html', 'style.css', 'app.js', 'sounds.js', 'scripts.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'

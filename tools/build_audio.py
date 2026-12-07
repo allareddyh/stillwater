@@ -93,6 +93,19 @@ def synth(text, args):
     return decode(path)
 
 
+def prefetch(sessions, args, workers=4):
+    """Speak every uncached line up front, a few at a time, so a 30-session build takes minutes."""
+    from concurrent.futures import ThreadPoolExecutor
+    texts = sorted({t for s in sessions for t, _ in s['lines']})
+    todo = [t for t in texts if not os.path.exists(os.path.join(
+        CACHE, hashlib.sha1(f'{args.voice}|{args.rate}|{t}'.encode()).hexdigest()[:16] + '.mp3'))]
+    print(f'Speaking {len(todo)} new lines ({len(texts) - len(todo)} cached)...', flush=True)
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for i, _ in enumerate(ex.map(lambda t: synth(t, args), todo), 1):
+            if i % 50 == 0:
+                print(f'  {i}/{len(todo)}', flush=True)
+
+
 def fake_voice(text):
     """Stand-in 'speech' for testing the pipeline offline: a soft pulsing tone."""
     dur = max(1.2, len(text.split()) / 2.2)
@@ -181,7 +194,7 @@ def build_session(s, args):
 
 def write_mp3(samples, path):
     subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-',
-                    '-codec:a', 'libmp3lame', '-b:a', '80k', path],
+                    '-codec:a', 'libmp3lame', '-b:a', '64k', path],
                    input=samples.tobytes(), check=True)
 
 
@@ -210,6 +223,8 @@ def main():
     if os.path.exists(mpath):
         old = {e['id']: e for e in json.load(open(mpath)).get('sessions', [])}
 
+    if not args.fake:
+        prefetch(sessions, args)
     for s in sessions:
         print(f'Building {s["id"]} ({len(s["lines"])} lines)...', flush=True)
         samples, cues = build_session(s, args)

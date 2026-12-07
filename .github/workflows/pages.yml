@@ -1,0 +1,67 @@
+name: Build audio and deploy
+
+# Every push to main (and the manual "Run workflow" button) speaks any new or changed session lines,
+# builds the MP3 tracks, and publishes the site to GitHub Pages. The MP3s are not stored in git.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install tools
+        run: |
+          pip install -r tools/requirements.txt
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Restore spoken-line cache
+        uses: actions/cache@v4
+        with:
+          path: tools/.voice_cache
+          key: voice-${{ hashFiles('scripts.js', 'my_sessions/**', 'tools/build_audio.py') }}
+          restore-keys: voice-
+
+      # If the voice service refuses the CI machine, the site still deploys and the app
+      # falls back to the live phone voice. Check this step's log if you see no recorded tracks.
+      - name: Build audio tracks
+        continue-on-error: true
+        run: python3 tools/build_audio.py --pause-scale 1.15
+
+      - name: Assemble site
+        run: |
+          mkdir _site
+          rsync -a --exclude '.git' --exclude '.github' --exclude '_site' --exclude 'tools' \
+                --exclude 'my_sessions' --exclude 'README.md' ./ _site/
+          ls -la _site _site/audio 2>/dev/null | head -60
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

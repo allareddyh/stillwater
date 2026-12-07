@@ -17,12 +17,14 @@
   // ---------- practice log + streak ----------
   const pad = n => String(n).padStart(2, '0');
   const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  function logPractice(mins, kind) {
+  function logPractice(mins, kind, id) {
     const log = store.get('sw.log', []);
-    log.push({ d: dayKey(new Date()), m: Math.round(mins), k: kind });
+    log.push({ d: dayKey(new Date()), m: Math.round(mins), k: kind, i: id || '' });
     store.set('sw.log', log.slice(-2000));
     renderStreak();
+    if (kind === 'session') renderToday();
   }
+  const completedIds = () => new Set(store.get('sw.log', []).filter(x => x.i).map(x => x.i));
   function streak() {
     const days = new Set(store.get('sw.log', []).map(x => x.d));
     const d = new Date();
@@ -74,20 +76,51 @@
     const h = now.getHours();
     $('#greeting').textContent = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
     $('#dateLine').textContent = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-    const todays = SESSIONS[now.getDay()];
+    // The 30-day journey (recorded sessions named day-NN) is walked in order: today's session is the
+    // first one not yet finished. Without journey tracks we fall back to the weekday session.
+    const num = s => parseInt(s.id.match(/^custom-day-(\d+)/)[1], 10);
+    const journey = SESSIONS.filter(s => /^custom-day-\d+/.test(s.id)).sort((a, b) => num(a) - num(b));
+    const done = completedIds();
+    let todays = SESSIONS[now.getDay()], eyebrow = "Today's session";
+    if (journey.length) {
+      const next = journey.find(s => !done.has(s.id));
+      todays = next || journey[0];
+      eyebrow = next ? `Your journey · day ${journey.indexOf(next) + 1} of ${journey.length}` : 'Journey complete · repeat any day';
+    }
+    $('#todayEye').textContent = eyebrow;
     $('#todayTitle').textContent = todays.title;
     $('#todayBlurb').textContent = todays.blurb;
     $('#todayMin').textContent = estMinutes(todays);
     $('#playToday').onclick = () => startSession(todays);
 
     const list = $('#sessionList'); list.innerHTML = '';
-    SESSIONS.forEach(s => {
-      const d = document.createElement('div');
-      d.className = 'item' + (s === todays ? ' today' : '');
-      d.innerHTML = `<div><b>${s.title}</b><br><small>${s.blurb}</small></div><small>${estMinutes(s)} min</small>`;
-      d.onclick = () => startSession(s);
-      list.appendChild(d);
-    });
+    const addGroup = (label, items) => {
+      if (!items.length) return;
+      const h = document.createElement('p'); h.className = 'eyebrow grp'; h.textContent = label; list.appendChild(h);
+      items.forEach(s => {
+        const d = document.createElement('div');
+        d.className = 'item' + (s === todays ? ' today' : '');
+        const left = document.createElement('div');
+        const b = document.createElement('b'); b.textContent = (done.has(s.id) ? '✓ ' : '') + s.title;
+        const sm = document.createElement('small'); sm.textContent = s.blurb;
+        left.append(b, document.createElement('br'), sm);
+        const t = document.createElement('small'); t.textContent = estMinutes(s) + ' min';
+        d.append(left, t);
+        d.onclick = () => startSession(s);
+        list.appendChild(d);
+      });
+    };
+    addGroup('30-day journey', journey);
+    addGroup(journey.length ? 'Short sessions' : 'Sessions', SESSIONS.filter(s => !journey.includes(s)));
+    renderDiag();
+  }
+
+  // Status line for the lock-screen test: shows what this phone/browser actually supports.
+  function renderDiag() {
+    const standalone = (navigator.standalone === true) || matchMedia('(display-mode: standalone)').matches;
+    const n = Object.keys(TRACKS).length;
+    $('#diag').textContent = `Installed app: ${standalone ? 'yes' : 'no (use Add to Home Screen)'} · `
+      + `Recorded tracks: ${n || 'none yet (live voice)'} · Keep-awake: ${navigator.wakeLock ? 'yes' : 'no'}`;
   }
 
   // voices
@@ -209,7 +242,7 @@
     $('#playerBar').style.width = '100%';
     $('#playerPause').textContent = 'Close';
     P.done = true;
-    logPractice((Date.now() - P.t0) / 60000, 'session');
+    logPractice((Date.now() - P.t0) / 60000, 'session', P.s.id);
     unlock();
     if (P.startedMusic) setTimeout(() => { if (!P.running) Engine.setLayer('music', false); }, 12000);
   }
