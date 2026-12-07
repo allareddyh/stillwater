@@ -1,0 +1,30 @@
+# Evening reset
+> A slower ten minutes to close out the day.
+// Sample session. Edit freely or delete this file.
+Welcome. This is your time to close out the day.
+(pause 5)
+Find a comfortable position, and let your eyes close. There is nothing you need to do for the next few minutes.
+(pause 10)
+Take a slow breath in through the nose, and let it out through the mouth with a long sigh.
+(pause 10)
+Again. In, and out. Let each breath out be a little longer than the one before.
+(pause 20)
+Notice where you are holding the day. Perhaps in your jaw, or your shoulders, or behind your eyes.
+(pause 25)
+Breathe into that place, and as you breathe out, let it soften, just a little.
+(pause 35)
+Let your thoughts about today come and go. You are not required to solve anything right now.
+(pause 40)
+If something is unfinished, it will still be there tomorrow. Tonight, it can wait.
+(pause 35)
+Bring to mind one thing from today you are quietly glad about. It can be very small.
+(pause 40)
+Let that feeling settle in your chest, and breathe with it.
+(pause 45)
+Now feel the whole of your body, resting. The weight of your legs, your back, your arms, and your head.
+(pause 40)
+You have done enough for today.
+(pause 40)
+When you are ready, take a deeper breath, and let the day go.
+(pause 15)
+Thank you for taking this time. Rest well.

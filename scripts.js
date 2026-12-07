@@ -1,0 +1,113 @@
+// Original guided sessions, written for this app. Each line is [text, pauseSecondsAfter].
+// Seven day-of-week sessions (index = Date.getDay()) plus extras at the end.
+// Add your own: copy a block, change the words, keep the [text, pause] shape.
+
+const INTRO = [
+  ['Welcome. Let this be a small pause in your day.', 3],
+  ['Find a position that feels supported. Let your eyes close, or soften your gaze.', 6],
+  ['Take a slow breath in through the nose, and let it go with a long, gentle sigh.', 7],
+  ['Once more. In, and out.', 8],
+];
+
+const OUTRO = [
+  ['Slowly let your attention widen to the sounds around you.', 6],
+  ["Take one deeper breath, and when you're ready, open your eyes.", 5],
+  ['Thank you for taking this time. Be kind to yourself for the rest of the day.', 0],
+];
+
+const SESSIONS = [
+  { // Sunday
+    id: 'rest', title: 'Soft landing', blurb: 'Let the week fall away and simply rest.',
+    lines: [...INTRO,
+      ['Notice the places where your body is held up. The chair, the bed, the floor beneath you.', 8],
+      ["You don't have to hold anything up right now. Let the surface take your weight.", 10],
+      ['Thoughts will come. Picture each one as a cloud, drifting across a wide sky.', 10],
+      ["You don't need to follow them. Just let the sky stay open.", 14],
+      ['Nothing to fix. Nothing to figure out. Only this breath, and then the next.', 20],
+      ...OUTRO],
+  },
+  { // Monday
+    id: 'begin', title: 'Begin gently', blurb: 'Set a quiet intention for the week.',
+    lines: [...INTRO,
+      ["Today is a fresh page. You don't have to fill it all at once.", 8],
+      ['Ask yourself quietly: how do I want to meet this day?', 10],
+      ['Maybe with patience. Maybe with curiosity. Maybe simply with kindness.', 10],
+      ['Choose one word to carry with you. Let it settle in your chest, like a warm stone.', 12],
+      ['Breathe in, and silently say your word. Breathe out, and let it spread through you.', 12],
+      ['Again. In with your word. Out, and let it soften everything.', 14],
+      ['When the day gets busy, you can return to this one breath. It will be here.', 10],
+      ...OUTRO],
+  },
+  { // Tuesday
+    id: 'breath', title: 'Following the breath', blurb: 'A simple anchor for a wandering mind.',
+    lines: [...INTRO,
+      ['Bring your attention to the tip of your nose. Notice the air moving in and out.', 10],
+      ['Count each breath out, from one to ten. If you lose count, simply begin again at one.', 14],
+      ['There is no failing here. Noticing that your mind has wandered is the practice itself.', 12],
+      ['Now let the counting go, and feel the breath in your belly, rising and falling like a slow tide.', 14],
+      ['In, the tide comes in. Out, the tide goes out.', 14],
+      ['Rest in that rhythm for a few moments.', 20],
+      ...OUTRO],
+  },
+  { // Wednesday
+    id: 'letgo', title: 'Letting go', blurb: 'Put down what you have been carrying.',
+    lines: [...INTRO,
+      ["Think of something you've been carrying today. A worry, a task, a conversation.", 10],
+      ['Imagine setting it down on the ground beside you. You can pick it up later if you need to.', 10],
+      ['With every exhale, loosen your grip a little more.', 12],
+      ['Breathe in, making space. Breathe out, releasing.', 12],
+      ["Notice what it's like to have empty hands.", 12],
+      ['Rest here. There is nothing you need to carry through this moment.', 15],
+      ...OUTRO],
+  },
+  { // Thursday
+    id: 'thanks', title: 'Small gratitude', blurb: 'Notice what is already good.',
+    lines: [...INTRO,
+      ['Bring to mind something small that went well recently. A warm drink, a kind word, a quiet moment.', 12],
+      ['Let yourself feel it again, as if it is happening now. Notice where the feeling lives in your body.', 14],
+      ['Now think of someone who has made your life a little easier. See their face.', 12],
+      ['Silently say: thank you. And let that warmth spread.', 14],
+      ["Gratitude doesn't need to be big. Noticing is enough.", 12],
+      ['Rest in that feeling.', 15],
+      ...OUTRO],
+  },
+  { // Friday
+    id: 'kind', title: 'Kindness', blurb: 'Offer yourself the care you give others.',
+    lines: [...INTRO,
+      ['Place a hand on your chest, if that feels comfortable. Feel its warmth.', 10],
+      ['Silently offer yourself these words. May I be safe.', 10],
+      ['May I be at ease.', 10],
+      ['May I be kind to myself.', 12],
+      ['Now picture someone you care about. May you be safe. May you be at ease.', 14],
+      ["Widen the circle to everyone you'll meet today. May you be at ease.", 14],
+      ['Return to your own breath, with your hand still resting over your heart.', 15],
+      ...OUTRO],
+  },
+  { // Saturday
+    id: 'scan', title: 'Body scan', blurb: 'Travel slowly from your feet to your face.',
+    lines: [...INTRO,
+      ['Bring your attention to your feet. Notice any warmth, coolness, or tingling. Let them soften.', 10],
+      ['Move up through the legs. Let the muscles grow heavy.', 10],
+      ["Notice your hips and your belly. Let your belly be soft; there is no need to hold it in.", 10],
+      ['Your chest and back. Feel them move with each breath.', 10],
+      ['Your hands and arms. Let your fingers uncurl.', 10],
+      ['Your neck and face. Soften the tiny muscles around the eyes.', 12],
+      ['Now feel the whole body at once. Resting, breathing, held.', 18],
+      ...OUTRO],
+  },
+  { // Extra: bedtime
+    id: 'sleep', title: 'Wind down for sleep', blurb: 'A slower session for the last minutes of the day.',
+    lines: [
+      ['Settle into bed. There is nothing left to do today.', 5],
+      ['Let your eyes close. Let your breathing find its own slow rhythm.', 8],
+      ['Breathe in through the nose, and out through the mouth, as if fogging a window. Slowly.', 10],
+      ['Feel the weight of your head on the pillow. Let it be completely held.', 10],
+      ['Let your shoulders sink. Let your arms grow heavy and warm.', 12],
+      ['Let your legs grow heavy. Let your feet fall open.', 12],
+      ['If your mind is busy, let the thoughts pass like cars on a distant road. Fading in, fading out.', 14],
+      ['Each breath out takes you a little deeper into rest.', 16],
+      ['You are safe. You are warm. The day is finished.', 20],
+      ['Let the sounds carry you from here. Sleep will come when it comes.', 0],
+    ],
+  },
+];

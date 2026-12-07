@@ -1,0 +1,403 @@
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+
+  // ---------- storage ----------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  };
+  const settings = Object.assign(
+    { music: true, voice: '', pace: 1, mix: {}, last: ['rain', 'music'], bTone: true, bMusic: false, bPattern: 'box', bMin: 3, timer: 0 },
+    store.get('sw.settings', {})
+  );
+  const save = () => store.set('sw.settings', settings);
+
+  // ---------- practice log + streak ----------
+  const pad = n => String(n).padStart(2, '0');
+  const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  function logPractice(mins, kind) {
+    const log = store.get('sw.log', []);
+    log.push({ d: dayKey(new Date()), m: Math.round(mins), k: kind });
+    store.set('sw.log', log.slice(-2000));
+    renderStreak();
+  }
+  function streak() {
+    const days = new Set(store.get('sw.log', []).map(x => x.d));
+    const d = new Date();
+    if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (days.has(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  const renderStreak = () => { $('#streakNum').textContent = streak(); };
+
+  // ---------- screen wake lock (keeps the screen on during sessions) ----------
+  let wl = null;
+  async function lock() { try { if (navigator.wakeLock) wl = await navigator.wakeLock.request('screen'); } catch (e) {} }
+  function unlock() { if (wl) { wl.release().catch(() => {}); wl = null; } }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && (P.running || B.on)) lock();
+  });
+
+  // ---------- lock-screen controls ----------
+  function setMedia(title) {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title, artist: 'Stillwater' });
+      navigator.mediaSession.setActionHandler('pause', () => Engine.suspend());
+      navigator.mediaSession.setActionHandler('play', () => Engine.resume());
+    } catch (e) {}
+  }
+
+  // ---------- tabs ----------
+  $$('#tabbar button').forEach(b => b.onclick = () => {
+    $$('#tabbar button').forEach(x => x.classList.toggle('on', x === b));
+    $$('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + b.dataset.tab));
+    window.scrollTo(0, 0);
+  });
+
+  // ============================================================
+  //  TODAY: guided sessions
+  // ============================================================
+  const TRACKS = {}; // recorded tracks from audio/manifest.json, keyed by session id
+  const estMinutes = s => {
+    if (TRACKS[s.id]) return Math.max(1, Math.round(TRACKS[s.id].duration / 60));
+    const words = s.lines.reduce((a, l) => a + l[0].split(/\s+/).length, 0);
+    const pauses = s.lines.reduce((a, l) => a + l[1], 0) * settings.pace;
+    return Math.max(1, Math.round((words / 2.0 + pauses) / 60));
+  };
+
+  function renderToday() {
+    const now = new Date();
+    const h = now.getHours();
+    $('#greeting').textContent = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    $('#dateLine').textContent = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+    const todays = SESSIONS[now.getDay()];
+    $('#todayTitle').textContent = todays.title;
+    $('#todayBlurb').textContent = todays.blurb;
+    $('#todayMin').textContent = estMinutes(todays);
+    $('#playToday').onclick = () => startSession(todays);
+
+    const list = $('#sessionList'); list.innerHTML = '';
+    SESSIONS.forEach(s => {
+      const d = document.createElement('div');
+      d.className = 'item' + (s === todays ? ' today' : '');
+      d.innerHTML = `<div><b>${s.title}</b><br><small>${s.blurb}</small></div><small>${estMinutes(s)} min</small>`;
+      d.onclick = () => startSession(s);
+      list.appendChild(d);
+    });
+  }
+
+  // voices
+  function loadVoices() {
+    if (!('speechSynthesis' in window)) { $('#setVoice').innerHTML = '<option>Not supported</option>'; return; }
+    const vs = speechSynthesis.getVoices().filter(v => /^en([-_]|$)/i.test(v.lang));
+    const score = v => (/premium|enhanced/i.test(v.name) ? 4 : 0)
+      + (/ava|samantha|allison|serena|zoe|nicky|karen|moira|tessa/i.test(v.name) ? 2 : 0)
+      + (/^en[-_]US/i.test(v.lang) ? 1 : 0);
+    vs.sort((a, b) => score(b) - score(a));
+    const sel = $('#setVoice'); sel.innerHTML = '';
+    vs.forEach(v => { const o = document.createElement('option'); o.value = v.name; o.textContent = `${v.name} (${v.lang})`; sel.appendChild(o); });
+    if (!vs.length) { sel.innerHTML = '<option>Default voice</option>'; return; }
+    if (!settings.voice || !vs.some(v => v.name === settings.voice)) settings.voice = vs[0].name;
+    sel.value = settings.voice;
+  }
+  if ('speechSynthesis' in window) { speechSynthesis.onvoiceschanged = loadVoices; }
+  loadVoices();
+
+  $('#setMusic').checked = settings.music;
+  $('#setMusic').onchange = e => { settings.music = e.target.checked; save(); };
+  $('#setVoice').onchange = e => { settings.voice = e.target.value; save(); };
+  $('#setPace').value = String(settings.pace);
+  $('#setPace').onchange = e => { settings.pace = parseFloat(e.target.value); save(); renderToday(); };
+
+  // player
+  const P = { s: null, idx: 0, paused: false, running: false, token: 0, timer: null, startedMusic: false, t0: 0 };
+
+  // A recorded track (voice + pauses + music baked in) plays through a real <audio> element,
+  // so it keeps going with the screen locked. Without one we fall back to the live voice.
+  function startSession(s) {
+    const tr = TRACKS[s.id];
+    if (tr) startTrack(s, tr); else startSpeech(s);
+  }
+
+  function startTrack(s, tr) {
+    const a = $('#narr');
+    P.s = s; P.mode = 'track'; P.running = true; P.paused = false; P.done = false;
+    P.t0 = Date.now(); P.cue = -1; P.startedMusic = false; P.token++;
+    $('#playerTitle').textContent = s.title;
+    $('#playerLine').textContent = '';
+    $('#playerBar').style.width = '0%';
+    $('#playerPause').textContent = 'Pause';
+    $('#player').classList.remove('hidden');
+    a.onerror = () => {
+      if (!P.running || P.mode !== 'track') return;
+      a.onerror = null; delete TRACKS[s.id]; startSpeech(s); // track missing: use the live voice
+    };
+    a.ontimeupdate = () => {
+      const t = a.currentTime;
+      let k = -1;
+      for (let i = 0; i < tr.cues.length; i++) { if (tr.cues[i].t <= t) k = i; else break; }
+      if (k !== P.cue) {
+        P.cue = k;
+        const el = $('#playerLine'); el.style.opacity = 0;
+        setTimeout(() => { el.textContent = k >= 0 ? tr.cues[k].text : ''; el.style.opacity = 1; }, 250);
+      }
+      if (a.duration) $('#playerBar').style.width = (t / a.duration * 100) + '%';
+    };
+    a.onended = finishSession;
+    a.src = tr.file;
+    const p = a.play(); if (p && p.catch) p.catch(() => {});
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: 'Stillwater' });
+        navigator.mediaSession.setActionHandler('play', () => a.play());
+        navigator.mediaSession.setActionHandler('pause', () => a.pause());
+        navigator.mediaSession.setActionHandler('seekbackward', () => { a.currentTime = Math.max(0, a.currentTime - 15); });
+        navigator.mediaSession.setActionHandler('seekforward', () => { a.currentTime = Math.min(a.duration || 1e9, a.currentTime + 15); });
+      } catch (e) {}
+    }
+  }
+
+  function startSpeech(s) {
+    Engine.init();
+    P.mode = 'speech';
+    P.s = s; P.idx = 0; P.paused = false; P.running = true; P.t0 = Date.now(); P.token++;
+    $('#playerTitle').textContent = s.title;
+    $('#playerLine').textContent = '';
+    $('#playerBar').style.width = '0%';
+    $('#playerPause').textContent = 'Pause';
+    $('#player').classList.remove('hidden');
+    P.startedMusic = false;
+    if (settings.music && !Engine.isOn('music')) { Engine.setLayer('music', true, 0.4); P.startedMusic = true; }
+    lock(); setMedia(s.title);
+    runLine();
+  }
+
+  function runLine() {
+    if (!P.running || P.paused) return;
+    const s = P.s;
+    if (P.idx >= s.lines.length) return finishSession();
+    const token = ++P.token;
+    const [text, pause] = s.lines[P.idx];
+    const lineEl = $('#playerLine');
+    lineEl.style.opacity = 0;
+    setTimeout(() => { lineEl.textContent = text; lineEl.style.opacity = 1; }, 250);
+    $('#playerBar').style.width = Math.round((P.idx / s.lines.length) * 100) + '%';
+
+    const next = () => {
+      if (token !== P.token || !P.running || P.paused) return;
+      P.timer = setTimeout(() => { P.idx++; runLine(); }, pause * 1000 * settings.pace);
+    };
+    if (!('speechSynthesis' in window)) { P.timer = setTimeout(next, Math.max(3, text.length / 14) * 1000); return; }
+
+    const u = new SpeechSynthesisUtterance(text);
+    const v = speechSynthesis.getVoices().find(x => x.name === settings.voice);
+    if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = 0.82; u.pitch = 0.95;
+    u.onend = next;
+    u.onerror = e => { if (e.error === 'interrupted' || e.error === 'canceled') return; next(); };
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  }
+
+  function finishSession() {
+    P.running = false; P.token++;
+    $('#playerLine').textContent = 'Well done. Take a moment before you move on.';
+    $('#playerBar').style.width = '100%';
+    $('#playerPause').textContent = 'Close';
+    P.done = true;
+    logPractice((Date.now() - P.t0) / 60000, 'session');
+    unlock();
+    if (P.startedMusic) setTimeout(() => { if (!P.running) Engine.setLayer('music', false); }, 12000);
+  }
+
+  function closeSession() {
+    P.token++; clearTimeout(P.timer);
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    const a = $('#narr');
+    a.onerror = null; a.ontimeupdate = null; a.onended = null;
+    a.pause(); a.removeAttribute('src'); a.load();
+    const wasRunning = P.running;
+    P.running = false; P.paused = false; P.done = false;
+    $('#player').classList.add('hidden');
+    if (wasRunning && P.startedMusic) Engine.setLayer('music', false);
+    unlock();
+  }
+
+  $('#playerClose').onclick = closeSession;
+  $('#playerPause').onclick = () => {
+    if (!P.running) return closeSession();
+    if (P.mode === 'track') {
+      const a = $('#narr');
+      if (a.paused) { a.play(); $('#playerPause').textContent = 'Pause'; }
+      else { a.pause(); $('#playerPause').textContent = 'Resume'; }
+      return;
+    }
+    if (!P.paused) {
+      P.paused = true; P.token++; clearTimeout(P.timer);
+      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      $('#playerPause').textContent = 'Resume';
+    } else {
+      P.paused = false; $('#playerPause').textContent = 'Pause'; runLine(); // replays the current line
+    }
+  };
+
+  // ============================================================
+  //  SLEEP: sound mixer + timer
+  // ============================================================
+  function renderTiles() {
+    const box = $('#tiles'); box.innerHTML = '';
+    Engine.catalog.forEach(c => {
+      const m = settings.mix[c.id] || { v: c.id === 'music' ? 0.5 : 0.6 };
+      const d = document.createElement('div');
+      d.className = 'tile'; d.dataset.id = c.id;
+      d.innerHTML = `<button class="tbtn"><span class="ti">${c.icon}</span><span>${c.name}</span></button>
+        <input type="range" min="0" max="1" step="0.01" value="${m.v}" aria-label="${c.name} volume">`;
+      const btn = d.querySelector('button'), rng = d.querySelector('input');
+      btn.onclick = () => {
+        const on = !Engine.isOn(c.id);
+        Engine.setLayer(c.id, on, parseFloat(rng.value));
+        if (on) setMedia('Sleep sounds');
+        settings.last = Engine.catalog.filter(x => Engine.isOn(x.id)).map(x => x.id);
+        if (settings.last.length) save();
+        refreshTiles();
+      };
+      rng.oninput = () => {
+        settings.mix[c.id] = { v: parseFloat(rng.value) }; save();
+        Engine.setVolume(c.id, parseFloat(rng.value));
+      };
+      box.appendChild(d);
+    });
+  }
+  const refreshTiles = () => $$('.tile').forEach(t => t.classList.toggle('on', Engine.isOn(t.dataset.id)));
+
+  const TIMERS = [[15, '15 min'], [30, '30 min'], [60, '1 hour'], [90, '90 min'], [0, 'No timer']];
+  function renderTimers() {
+    const box = $('#timerChips'); box.innerHTML = '';
+    TIMERS.forEach(([m, label]) => {
+      const b = document.createElement('button');
+      b.className = 'chip' + (settings.timer === m ? ' on' : ''); b.textContent = label;
+      b.onclick = () => { settings.timer = m; save(); Engine.setTimer(m); renderTimers(); };
+      box.appendChild(b);
+    });
+  }
+  Engine.setTimer(settings.timer);
+  Engine.onTimerEnd = () => { refreshTiles(); $('#timerLeft').textContent = 'Timer finished. Sleep well.'; };
+  setInterval(() => {
+    const s = Engine.timerLeft();
+    if (s > 0) $('#timerLeft').textContent = `Fades out in ${Math.ceil(s / 60)} min`;
+    else if (!settings.timer) $('#timerLeft').textContent = '';
+  }, 1000);
+
+  $('#playMix').onclick = () => {
+    (settings.last.length ? settings.last : ['rain', 'music']).forEach(id => {
+      const v = (settings.mix[id] || { v: id === 'music' ? 0.5 : 0.6 }).v;
+      Engine.setLayer(id, true, v);
+    });
+    setMedia('Sleep sounds'); refreshTiles();
+  };
+  $('#stopAll').onclick = () => { Engine.stopAll(); refreshTiles(); $('#timerLeft').textContent = ''; };
+
+  // ============================================================
+  //  BREATHE
+  // ============================================================
+  const PATTERNS = [
+    { id: 'box',  name: 'Box 4-4-4-4', steps: [['in', 4], ['hold', 4], ['out', 4], ['hold', 4]] },
+    { id: '478',  name: '4-7-8',       steps: [['in', 4], ['hold', 7], ['out', 8]] },
+    { id: 'coh',  name: 'Coherent',    steps: [['in', 5.5], ['out', 5.5]] },
+    { id: 'calm', name: 'Calm 4-6',    steps: [['in', 4], ['out', 6]] },
+  ];
+  const DURS = [1, 3, 5, 10];
+  const B = { on: false, i: 0, t0: 0, timer: null, tick: null, total: 0, music: false };
+  const pattern = () => PATTERNS.find(p => p.id === settings.bPattern) || PATTERNS[0];
+
+  function renderBreatheChips() {
+    const pc = $('#patternChips'); pc.innerHTML = '';
+    PATTERNS.forEach(p => {
+      const b = document.createElement('button'); b.className = 'chip' + (p.id === settings.bPattern ? ' on' : ''); b.textContent = p.name;
+      b.onclick = () => { if (B.on) return; settings.bPattern = p.id; save(); renderBreatheChips(); };
+      pc.appendChild(b);
+    });
+    const dc = $('#durChips'); dc.innerHTML = '';
+    DURS.forEach(m => {
+      const b = document.createElement('button'); b.className = 'chip' + (m === settings.bMin ? ' on' : ''); b.textContent = m + ' min';
+      b.onclick = () => { if (B.on) return; settings.bMin = m; save(); renderBreatheChips(); };
+      dc.appendChild(b);
+    });
+  }
+
+  function bStart() {
+    Engine.init();
+    B.on = true; B.i = 0; B.t0 = performance.now(); B.total = settings.bMin * 60000;
+    const orb = $('#orb');
+    orb.style.transitionDuration = '0s'; orb.style.transform = 'scale(.55)'; void orb.offsetWidth;
+    B.music = false;
+    if (settings.bMusic && !Engine.isOn('music')) { Engine.setLayer('music', true, 0.35); B.music = true; }
+    $('#breatheBtn').textContent = 'Stop';
+    lock(); setMedia('Breathing');
+    B.tick = setInterval(bMeta, 500); bMeta();
+    bStep();
+  }
+
+  function bStep() {
+    if (!B.on) return;
+    const pat = pattern(), n = pat.steps.length;
+    if (B.i > 0 && B.i % n === 0 && performance.now() - B.t0 >= B.total) return bEnd(true);
+    const [ph, dur] = pat.steps[B.i % n];
+    const orb = $('#orb');
+    orb.style.transitionDuration = dur + 's';
+    if (ph === 'in') orb.style.transform = 'scale(1)';
+    if (ph === 'out') orb.style.transform = 'scale(.55)';
+    $('#orbLabel').textContent = ph === 'in' ? 'Breathe in' : ph === 'out' ? 'Breathe out' : 'Hold';
+    if (settings.bTone) {
+      if (ph === 'in') Engine.tone(196, 294, dur);
+      if (ph === 'out') Engine.tone(294, 196, dur);
+    }
+    B.timer = setTimeout(() => { B.i++; bStep(); }, dur * 1000);
+  }
+
+  function bMeta() {
+    const left = Math.max(0, B.total - (performance.now() - B.t0)) / 1000;
+    const n = pattern().steps.length;
+    $('#breatheMeta').textContent = `Cycle ${Math.floor(B.i / n) + 1} · ${Math.floor(left / 60)}:${pad(Math.floor(left % 60))} left`;
+  }
+
+  function bEnd(completed) {
+    clearTimeout(B.timer); clearInterval(B.tick);
+    const elapsed = (performance.now() - B.t0) / 60000;
+    B.on = false;
+    const orb = $('#orb'); orb.style.transitionDuration = '2s'; orb.style.transform = 'scale(.55)';
+    $('#orbLabel').textContent = completed ? 'Well done' : 'Ready';
+    $('#breatheMeta').innerHTML = '&nbsp;';
+    $('#breatheBtn').textContent = 'Start';
+    if (B.music) Engine.setLayer('music', false);
+    unlock();
+    if (completed || elapsed >= 1) logPractice(elapsed, 'breathe');
+  }
+
+  $('#breatheBtn').onclick = () => (B.on ? bEnd(false) : bStart());
+  $('#bTone').checked = settings.bTone;
+  $('#bTone').onchange = e => { settings.bTone = e.target.checked; save(); };
+  $('#bMusic').checked = settings.bMusic;
+  $('#bMusic').onchange = e => { settings.bMusic = e.target.checked; save(); };
+
+  // ---------- boot ----------
+  renderToday(); renderStreak(); renderTiles(); renderTimers(); renderBreatheChips();
+  // recorded tracks (built with tools/build_audio.py); custom sessions appear in the list too
+  fetch('audio/manifest.json', { cache: 'no-cache' })
+    .then(r => (r.ok ? r.json() : Promise.reject()))
+    .then(m => {
+      (m.sessions || []).forEach(t => {
+        TRACKS[t.id] = t;
+        if (!SESSIONS.some(s => s.id === t.id)) SESSIONS.push({ id: t.id, title: t.title, blurb: t.blurb || '', lines: [] });
+      });
+      renderToday();
+    })
+    .catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();

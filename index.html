@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stillwater</title>
+<meta name="theme-color" content="#0a0f26">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stillwater">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main>
+  <!-- TODAY -->
+  <section id="tab-today" class="tab active">
+    <header class="top">
+      <div>
+        <p class="eyebrow" id="dateLine"></p>
+        <h1 id="greeting">Hello</h1>
+      </div>
+      <div class="streak"><b id="streakNum">0</b><span>day streak</span></div>
+    </header>
+
+    <article class="card hero">
+      <p class="eyebrow">Today's session</p>
+      <h2 id="todayTitle"></h2>
+      <p id="todayBlurb" class="muted"></p>
+      <button id="playToday" class="btn primary">Begin · <span id="todayMin"></span> min</button>
+    </article>
+
+    <h3>All sessions</h3>
+    <div id="sessionList"></div>
+
+    <h3>Session settings</h3>
+    <article class="card">
+      <label class="row"><span>Music (live voice only)</span><input type="checkbox" id="setMusic"></label>
+      <label class="row"><span>Voice</span><select id="setVoice"></select></label>
+      <label class="row"><span>Pauses</span>
+        <select id="setPace">
+          <option value="0.7">Shorter</option>
+          <option value="1">Normal</option>
+          <option value="1.4">Longer</option>
+        </select>
+      </label>
+      <p class="muted small" id="voiceHint">For a more natural voice on iPhone: Settings → Accessibility → Spoken Content → Voices → English, then download an Enhanced or Premium voice (Ava or Samantha work well).</p>
+    </article>
+  </section>
+
+  <!-- SLEEP -->
+  <section id="tab-sleep" class="tab">
+    <h1>Sleep sounds</h1>
+    <p class="muted">Tap to layer sounds. Slide to set each level.</p>
+    <div id="tiles" class="tiles"></div>
+
+    <h3>Sleep timer</h3>
+    <div id="timerChips" class="chips"></div>
+    <p id="timerLeft" class="muted small center"></p>
+
+    <div class="row2">
+      <button id="playMix" class="btn">Play last mix</button>
+      <button id="stopAll" class="btn ghost">Stop all</button>
+    </div>
+  </section>
+
+  <!-- BREATHE -->
+  <section id="tab-breathe" class="tab">
+    <h1>Breathe</h1>
+    <div id="patternChips" class="chips"></div>
+    <div id="durChips" class="chips"></div>
+    <div class="orbWrap"><div id="orb"></div></div>
+    <div id="orbLabel">Ready</div>
+    <p id="breatheMeta" class="muted center small">&nbsp;</p>
+    <article class="card">
+      <label class="row"><span>Guide tone</span><input type="checkbox" id="bTone"></label>
+      <label class="row"><span>Soft music</span><input type="checkbox" id="bMusic"></label>
+    </article>
+    <button id="breatheBtn" class="btn primary" style="margin-top:16px">Start</button>
+  </section>
+</main>
+
+<nav id="tabbar">
+  <button data-tab="today" class="on"><i>☀︎</i><span>Today</span></button>
+  <button data-tab="sleep"><i>☾</i><span>Sleep</span></button>
+  <button data-tab="breathe"><i>◯</i><span>Breathe</span></button>
+</nav>
+
+<!-- Session player -->
+<div id="player" class="overlay hidden">
+  <button id="playerClose" class="close" aria-label="Close">✕</button>
+  <p class="eyebrow" id="playerTitle"></p>
+  <p id="playerLine" class="line"></p>
+  <div class="bar"><i id="playerBar"></i></div>
+  <button id="playerPause" class="btn">Pause</button>
+</div>
+
+<audio id="out" playsinline></audio>
+<audio id="narr" playsinline preload="auto"></audio>
+
+<script src="scripts.js"></script>
+<script src="sounds.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
