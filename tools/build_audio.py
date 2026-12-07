@@ -3,8 +3,8 @@
 Build narrated Stillwater sessions as finished audio tracks.
 
 For every session it: speaks each line with a neural voice (edge-tts, free, no API key),
-inserts your pauses as real silence, lays a generated ambient pad underneath (it swells in
-the pauses and ducks under the voice), and writes one MP3 plus audio/manifest.json.
+inserts your pauses as real silence, lays a generated stereo ambient bed underneath (pads, sub
+drone, soft keys, air, reverb; it swells in the pauses and ducks under the voice), and writes one MP3 plus audio/manifest.json.
 The app plays these through a normal <audio> element, which is what makes playback survive
 a locked iPhone screen.
 
@@ -115,54 +115,143 @@ def fake_voice(text):
 
 
 # ---------- music ----------
-def make_pad(seconds, rng):
+# A stereo bed in five layers, all synthesized (no samples, no licensing):
+#   1. warm pad     - the chord loop, 2 detuned voices per note, slow per-voice swells, panned wide
+#   2. sub drone    - the chord root an octave down, felt more than heard
+#   3. shimmer      - a quiet octave-up veil that breathes slowly
+#   4. soft keys    - a sparse, stepwise, piano-like melody with long decays (rests included)
+#   5. air          - very quiet filtered breath that drifts left and right
+# then a wide stereo reverb. The voice is mixed in the centre and the bed ducks under it.
+def _pan(p):
+    th = (p + 1) * np.pi / 4
+    return np.cos(th), np.sin(th)
+
+
+def _chord_segment(chord, rng, dur=24.0):
+    """One crossfadable chord block (stereo). 8 s fade in, 8 s hold, 8 s fade out."""
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    L = np.zeros(n); R = np.zeros(n)
+    for i, m in enumerate(chord):
+        amp = 0.03 if i < 2 else 0.026
+        for side in (-1, 1):
+            f = mtof(m) * 2 ** (side * rng.uniform(4, 8) / 1200)
+            ph = 2 * np.pi * f * t + rng.uniform(0, 6.28)
+            w = np.sin(ph) + 0.30 * np.sin(2 * ph + rng.uniform(0, 6.28))
+            w *= 1 + 0.28 * np.sin(2 * np.pi * rng.uniform(0.05, 0.12) * t + rng.uniform(0, 6.28))
+            gl, gr = _pan(side * rng.uniform(0.25, 0.9))
+            L += amp * gl * w; R += amp * gr * w
+    # sub drone on the root, one octave under the lowest chord note
+    ph = 2 * np.pi * mtof(chord[0] - 12) * t
+    d = 0.03 * np.sin(ph) * (1 + 0.15 * np.sin(2 * np.pi * 0.07 * t))
+    L += d; R += d
+    # upper pad: the whole chord an octave up, so the music still sounds on a phone speaker
+    for m in chord:
+        ph = 2 * np.pi * mtof(m + 12) * t + rng.uniform(0, 6.28)
+        w = (np.sin(ph) + 0.25 * np.sin(2 * ph + rng.uniform(0, 6.28))) * \
+            (1 + 0.3 * np.sin(2 * np.pi * rng.uniform(0.05, 0.11) * t + rng.uniform(0, 6.28)))
+        gl, gr = _pan(rng.uniform(-0.9, 0.9))
+        L += 0.026 * gl * w; R += 0.026 * gr * w
+    # shimmer: top two notes an octave up, slow tremolo, opposite sides
+    for j, m in enumerate(chord[-2:]):
+        ph = 2 * np.pi * mtof(m + 12) * t + rng.uniform(0, 6.28)
+        trem = 0.5 + 0.5 * np.sin(2 * np.pi * rng.uniform(0.04, 0.09) * t + rng.uniform(0, 6.28))
+        w = 0.018 * np.sin(ph) * trem
+        gl, gr = _pan(-0.7 if j == 0 else 0.7)
+        L += gl * w; R += gr * w
+    ramp = np.clip(t / 8.0, 0, 1)
+    fall = np.clip((dur - t) / 8.0, 0, 1)
+    env = np.sin(ramp * np.pi / 2) ** 2 * np.sin(fall * np.pi / 2) ** 2
+    return (L * env).astype(np.float32), (R * env).astype(np.float32)
+
+
+def _key(m, vel, pan, rng):
+    """One soft, piano-ish note: fast-but-gentle attack, long exponential decay."""
+    t = np.arange(int(6 * SR)) / SR
+    f = mtof(m)
+    ph = 2 * np.pi * f * t
+    w = np.sin(ph) + 0.45 * np.sin(2 * ph) + 0.22 * np.sin(3.003 * ph) + 0.10 * np.sin(4.01 * ph)
+    w *= np.exp(-t * (0.95 + (m - 60) / 60.0)) * (1 - np.exp(-t * 140))
+    gl, gr = _pan(pan)
+    w = (0.085 * vel * w).astype(np.float32)
+    return gl * w, gr * w
+
+
+def _air(seconds, rng):
+    """Quiet filtered breath: circularly periodic 30 s noise, tiled and swelled slowly."""
+    n = 30 * SR
+    spec = np.fft.rfft(rng.standard_normal(n))
+    f = np.fft.rfftfreq(n, 1 / SR)
+    spec *= (1 / (1 + (f / 900.0) ** 2)) * (f > 120)
+    x = np.fft.irfft(spec, n)
+    x /= np.sqrt((x ** 2).mean()) + 1e-9
+    reps = int(seconds * SR) // n + 2
+    a = np.tile(x, reps)[:int(seconds * SR)]
+    b = np.tile(np.roll(x, 7 * SR), reps)[:int(seconds * SR)]
+    t = np.arange(len(a)) / SR
+    swell = 0.55 + 0.45 * np.sin(2 * np.pi * t / 19.0)
+    return (a * swell).astype(np.float32), (b * (1.1 - swell * 0.7)).astype(np.float32)
+
+
+def make_music(seconds, rng):
     n = int(seconds * SR)
-    out = np.zeros(n, dtype=np.float32)
-    t20 = np.arange(int(20.5 * SR)) / SR
-    env = np.interp(t20, [0, 5, 10, 20, 20.5], [0, 1, 1, 0, 0]).astype(np.float32)
-    tb = np.arange(int(5 * SR)) / SR
+    L = np.zeros(n, np.float32); R = np.zeros(n, np.float32)
+    segs = [[_chord_segment(c, rng) for _ in range(2)] for c in CHORDS]
     k, start = 0, 0.0
+    key_notes = []                      # (time, midi) chosen per chord block
+    walk = 3
     while start < seconds:
-        seg = np.zeros(len(t20), dtype=np.float32)
-        for i, m in enumerate(CHORDS[k % len(CHORDS)]):
-            amp = 0.05 if i < 2 else 0.03
-            for det in (-5, 5):
-                f = mtof(m) * 2 ** (det / 1200)
-                seg += (amp * np.sin(2 * np.pi * f * t20 + rng.uniform(0, 6.28))).astype(np.float32)
-        seg *= env
-        i0 = int(start * SR); i1 = min(n, i0 + len(seg))
-        out[i0:i1] += seg[:i1 - i0]
-        bt = start + 2 + rng.uniform(0, 3)
-        while bt < start + 14:  # sparse bell notes
-            f = mtof(BELLS[rng.integers(len(BELLS))])
-            bell = 0.03 * np.sin(2 * np.pi * f * tb) * np.exp(-tb * 1.1) * (1 - np.exp(-tb * 400))
-            j0 = int(bt * SR); j1 = min(n, j0 + len(bell))
-            if j0 < n:
-                out[j0:j1] += bell[:j1 - j0].astype(np.float32)
-            bt += 3 + rng.uniform(0, 5)
+        sl, sr = segs[k % len(CHORDS)][(k // len(CHORDS)) % 2]
+        i0 = int(start * SR); i1 = min(n, i0 + len(sl))
+        L[i0:i1] += sl[:i1 - i0]; R[i0:i1] += sr[:i1 - i0]
+        chord = CHORDS[k % len(CHORDS)]
+        scale = sorted({m + o for m in chord for o in (12, 24)} | {chord[0] + 14 + 12})
+        scale = [m for m in scale if 62 <= m <= 88]
+        bt = start + rng.uniform(1.5, 3.5)
+        while bt < start + 16:
+            if rng.random() < 0.28:           # let it breathe: a longer rest
+                bt += rng.uniform(4, 7); continue
+            walk = int(np.clip(walk + rng.choice([-2, -1, -1, 1, 1, 2]), 0, len(scale) - 1))
+            key_notes.append((bt, scale[walk], rng.uniform(0.6, 1.0)))
+            if rng.random() < 0.22 and walk + 1 < len(scale):   # occasional two-note figure
+                key_notes.append((bt + rng.uniform(0.5, 0.8), scale[walk + 1], rng.uniform(0.4, 0.7)))
+            bt += rng.uniform(3.2, 6.5)
         start += 16; k += 1
-    return out
+    for bt, m, vel in key_notes:
+        kl, kr = _key(m, vel, rng.uniform(-0.6, 0.6), rng)
+        j0 = int(bt * SR); j1 = min(n, j0 + len(kl))
+        if j0 < n:
+            L[j0:j1] += kl[:j1 - j0]; R[j0:j1] += kr[:j1 - j0]
+    al, ar = _air(seconds, rng)
+    pad_rms = np.sqrt(((L ** 2).mean() + (R ** 2).mean()) / 2) + 1e-9
+    L += al[:n] * pad_rms * 0.10; R += ar[:n] * pad_rms * 0.10
+    return L, R
 
 
-def reverb(x, rng, wet=0.6):
-    L = int(3 * SR)
-    ir = (rng.standard_normal(L) * np.exp(-np.arange(L) / SR * 1.6)).astype(np.float32)
+def reverb(x, rng, wet=0.65, decay=1.4, length=4.0):
+    """Convolution reverb with its own noise IR; call once per channel for stereo width."""
+    Ln = int(length * SR)
+    ir = rng.standard_normal(Ln) * np.exp(-np.arange(Ln) / SR * decay)
+    ir[:int(0.025 * SR)] *= np.linspace(0, 1, int(0.025 * SR))
+    S = np.fft.rfft(ir)
+    S *= 1 / (1 + (np.fft.rfftfreq(Ln, 1 / SR) / 3500.0) ** 2)     # darker tail
+    ir = np.fft.irfft(S, Ln).astype(np.float32)
     ir /= np.sqrt((ir ** 2).sum())
     B, nfft = 1 << 18, 1 << 19
     H = np.fft.rfft(ir, nfft)
-    y = np.zeros(len(x) + L, dtype=np.float32)
+    y = np.zeros(len(x) + Ln, dtype=np.float32)
     for i in range(0, len(x), B):
         seg = x[i:i + B]
-        c = np.fft.irfft(np.fft.rfft(seg, nfft) * H, nfft)[:len(seg) + L - 1]
+        c = np.fft.irfft(np.fft.rfft(seg, nfft) * H, nfft)[:len(seg) + Ln - 1]
         y[i:i + len(c)] += c.astype(np.float32)
     return x + wet * y[:len(x)]
 
 
-def duck_curve(voice, depth=0.55):
+def duck_curve(voice, depth=0.5):
     blk = SR // 10
     nb = len(voice) // blk + 1
     m = np.pad(np.abs(voice), (0, nb * blk - len(voice))).reshape(nb, blk).max(1)
-    sm = np.convolve((m > 0.02).astype(float), np.ones(8) / 8, 'same')
+    sm = np.convolve((m > 0.02).astype(float), np.ones(10) / 10, 'same')
     return np.interp(np.arange(len(voice)) / blk, np.arange(nb) + 0.5, 1 - depth * sm).astype(np.float32)
 
 
@@ -180,21 +269,25 @@ def build_session(s, args):
     parts.append(np.zeros(int(args.tail * SR), np.float32))
     voice = np.concatenate(parts)
     voice = voice / max(1e-6, np.abs(voice).max()) * 0.8
+    n = len(voice)
 
-    pad = reverb(make_pad(len(voice) / SR + 1, rng), rng)[:len(voice)]
-    pad = pad / max(1e-6, np.abs(pad).max()) * args.music_level
-    pad *= duck_curve(voice)
+    L, R = make_music(n / SR + 1, rng)
+    L = reverb(L, rng)[:n]; R = reverb(R, rng)[:n]
+    rms = np.sqrt(((L ** 2).mean() + (R ** 2).mean()) / 2) + 1e-9
+    g = args.music_level * 0.30 / rms                  # level by loudness, not by peaks
+    duck = duck_curve(voice)
     fi, fo = int(3 * SR), int(6 * SR)
-    pad[:fi] *= np.linspace(0, 1, fi); pad[-fo:] *= np.linspace(1, 0, fo)
+    fade = np.ones(n, np.float32); fade[:fi] = np.linspace(0, 1, fi); fade[-fo:] = np.linspace(1, 0, fo)
+    L = L * g * duck * fade; R = R * g * duck * fade
 
-    mix = voice + pad
+    mix = np.stack([voice + L, voice + R], axis=1)     # voice dead-centre, music wide
     mix = mix / max(1e-6, np.abs(mix).max()) * 0.9
     return mix.astype(np.float32), cues
 
 
 def write_mp3(samples, path):
-    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-',
-                    '-codec:a', 'libmp3lame', '-b:a', '64k', path],
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-',
+                    '-codec:a', 'libmp3lame', '-b:a', '80k', path],
                    input=samples.tobytes(), check=True)
 
 

@@ -29,7 +29,7 @@ features, so Safari is the safer install path.
 
 The live voice can stop when the screen locks. Recorded tracks are real audio files and keep playing.
 `tools/build_audio.py` builds one MP3 per session: neural voice, your pauses as silence, and a soft
-ambient pad that swells in the pauses and ducks under the voice.
+stereo ambient bed (warm pads, sub drone, soft piano-like keys, air, reverb) that swells in the pauses and ducks under the voice.
 
     brew install ffmpeg                       # Mac. Node and Python 3 are also needed.
     pip install -r tools/requirements.txt
