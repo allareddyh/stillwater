@@ -76,6 +76,28 @@ def decode(path):
     return np.frombuffer(raw, dtype=np.float32).copy()
 
 
+# Spoken-only respellings so the voice says Pali/Sanskrit/etc. terms properly.
+# The on-screen cue text keeps the real spelling; only what is sent to the TTS changes.
+PRON = {
+    'upekkha': 'oo-PEK-kha', 'sati': 'SAH-tee', 'anapanasati': 'ah-nah-pah-nah-SAH-tee',
+    'kayagatasati': 'kah-yah-gah-tah-SAH-tee', 'ma': 'mah', 'sakshi': 'SAHK-shee',
+    'wu wei': 'woo way', 'shabbat': 'shah-BAHT', 'vedana': 'veh-DAH-nah',
+    'bhumisparsha': 'boo-mee-SPAR-shah', 'upadana': 'oo-pah-DAH-nah',
+    'sampajanna': 'sahm-pah-JAHN-nah', 'ishvara pranidhana': 'EESH-vah-rah prah-nee-DAH-nah',
+    'pranayama': 'prah-nah-YAH-mah', 'metta': 'MET-tah', 'santosha': 'sahn-TOH-shah',
+    'ahimsa': 'ah-HIM-sah', "ho'oponopono": 'hoh-oh-poh-noh-POH-noh', 'karuna': 'kah-ROO-nah',
+    'mudita': 'moo-DEE-tah', 'ubuntu': 'oo-BOON-too', 'sthira': 'STEE-rah', 'sukha': 'SOO-khah',
+    'khanti': 'KAHN-tee', 'sankalpa': 'sahn-KAHL-pah', 'anicca': 'ah-NEE-chah',
+    'pratyahara': 'prah-tyah-HAH-rah', 'shoshin': 'SHOH-sheen', 'pali': 'PAH-lee',
+    'zulu': 'ZOO-loo', 'xhosa': 'KHOH-sah', 'sutras': 'SOO-trahs', 'thich nhat hanh': 'tik nyaht HAHN',
+}
+_PRON_RE = re.compile(r'\b(' + '|'.join(sorted(map(re.escape, PRON), key=len, reverse=True)) + r')\b', re.I)
+
+
+def spoken(text):
+    return _PRON_RE.sub(lambda m: PRON[m.group(1).lower()], text)
+
+
 def synth(text, args):
     os.makedirs(CACHE, exist_ok=True)
     key = hashlib.sha1(f'{args.voice}|{args.rate}|{text}'.encode()).hexdigest()[:16]
@@ -84,7 +106,7 @@ def synth(text, args):
         import asyncio, edge_tts
         for attempt in range(3):
             try:
-                asyncio.run(edge_tts.Communicate(text, args.voice, rate=args.rate).save(path))
+                asyncio.run(edge_tts.Communicate(spoken(text), args.voice, rate=args.rate).save(path))
                 break
             except Exception:
                 if attempt == 2:
