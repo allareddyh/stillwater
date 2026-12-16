@@ -12,6 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Stillwater">
+<link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -24,18 +25,32 @@
         <p class="eyebrow" id="dateLine"></p>
         <h1 id="greeting">Hello</h1>
       </div>
-      <div class="streak"><b id="streakNum">0</b><span>day streak</span></div>
+      <div class="streak"><b id="streakNum" class="t-digit-group">0</b><span>day streak</span></div>
     </header>
 
-    <article class="card hero">
-      <p class="eyebrow" id="todayEye">Today's session</p>
-      <h2 id="todayTitle"></h2>
-      <p id="todayBlurb" class="muted"></p>
-      <button id="playToday" class="btn primary">Begin · <span id="todayMin"></span> min</button>
+    <!-- Hero: a skeleton holds the card's shape until the session manifest has loaded, so the
+         weekday placeholder never flashes before the real journey day. -->
+    <article class="card hero t-skel" id="hero" aria-busy="true">
+      <div class="t-skel-skeleton is-pulsing" aria-hidden="true">
+        <i class="sk sk-eye"></i><i class="sk sk-title"></i><i class="sk sk-line"></i><i class="sk sk-line sk-short"></i><i class="sk sk-btn"></i>
+      </div>
+      <div class="t-skel-content" inert aria-hidden="true">
+        <div class="hero-text t-stagger is-shown" id="heroText">
+          <p class="eyebrow t-stagger-line t-stagger-line--1" id="todayEye">Today's session</p>
+          <h2 class="t-stagger-line t-stagger-line--2" id="todayTitle"></h2>
+          <p id="todayBlurb" class="muted t-stagger-line t-stagger-line--3"></p>
+        </div>
+        <button id="playToday" class="btn primary t-learn">Begin · <span id="todayMin"></span> min<span class="t-learn-chevron" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path class="t-learn-arm t-learn-arm-top" d="M6 4L10 8"/><path class="t-learn-arm t-learn-arm-bot" d="M10 8L6 12"/></svg></span></button>
+      </div>
     </article>
 
     <h3>Sessions</h3>
-    <div id="sessionList"></div>
+    <div class="t-skel list-skel" id="listWrap" aria-busy="true">
+      <div class="t-skel-skeleton is-pulsing" aria-hidden="true">
+        <i class="sk sk-row"></i><i class="sk sk-row"></i><i class="sk sk-row"></i><i class="sk sk-row"></i>
+      </div>
+      <div class="t-skel-content" inert aria-hidden="true"><div id="sessionList"></div></div>
+    </div>
 
     <h3>Session settings</h3>
     <article class="card">
@@ -75,13 +90,13 @@
     <div id="patternChips" class="chips"></div>
     <div id="durChips" class="chips"></div>
     <div class="orbWrap"><div id="orb"></div></div>
-    <div id="orbLabel">Ready</div>
+    <div class="orbLabelRow"><span id="orbLabel" class="t-text-swap">Ready</span></div>
     <p id="breatheMeta" class="muted center small">&nbsp;</p>
     <article class="card">
       <label class="row"><span>Guide tone</span><input type="checkbox" id="bTone"></label>
       <label class="row"><span>Soft music</span><input type="checkbox" id="bMusic"></label>
     </article>
-    <button id="breatheBtn" class="btn primary" style="margin-top:16px">Start</button>
+    <button id="breatheBtn" class="btn primary" style="margin-top:16px"><span id="breatheLbl" class="t-text-swap">Start</span></button>
   </section>
 </main>
 
@@ -95,7 +110,7 @@
 <div id="player" class="overlay hidden">
   <button id="playerClose" class="close" aria-label="Close">✕</button>
   <p class="eyebrow" id="playerTitle"></p>
-  <p id="playerLine" class="line"></p>
+  <p id="playerLine" class="line t-stagger"></p>
   <div class="bar" id="playerBarWrap"><i id="playerBar"></i></div>
   <div id="seek" class="seek hidden">
     <input type="range" id="seekBar" min="0" max="1000" value="0" step="1" aria-label="Position in session">
@@ -103,7 +118,7 @@
   </div>
   <div class="ctrl">
     <button id="back10" class="btn ghost skip hidden" aria-label="Back 10 seconds">−10s</button>
-    <button id="playerPause" class="btn">Pause</button>
+    <button id="playerPause" class="btn"><span id="pauseLbl" class="t-text-swap">Pause</span></button>
     <button id="fwd10" class="btn ghost skip hidden" aria-label="Forward 10 seconds">+10s</button>
   </div>
 </div>
@@ -113,6 +128,7 @@
 
 <script src="scripts.js"></script>
 <script src="sounds.js"></script>
+<script src="motion.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

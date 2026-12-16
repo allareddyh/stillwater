@@ -52,3 +52,15 @@ Tune the music with `--music-level 0.15`, and every pause with `--pause-scale 1.
   Spoken Content → Voices → English.
 - If the narrated voice is not good enough, the upgrade is pre-rendered audio files for each session
   (generated once with a TTS service) played through the same audio element.
+
+## Motion (transitions.dev)
+
+UI motion uses the free, official recipes from https://github.com/Jakubantalik/transitions.dev (no animation library, no dependencies).
+
+- `motion.css` is generated from the recipes by `python3 tools/build_motion_css.py` (recipe sources are in `docs/transitions-recipes/`, not deployed).
+- `motion.js` is a small helper (`window.Motion`) used by `app.js`.
+- `motion-demo.html` is the demo page: all 20 requested transitions, marked used-in-app / demo-only / Pro-unavailable. Open `/motion-demo.html`.
+- Every recipe respects `prefers-reduced-motion`.
+- The recipe licence requires keeping the transitions.dev attribution comments in `motion.css`.
+
+**Uninstall:** delete `motion.css`, `motion.js`, `motion-demo.html`, `motion-demo.js`, `docs/transitions-recipes/`, `tools/build_motion_css.py`; remove the `motion.*` tags from `index.html`, the `t-*` classes and wrappers it added, the Motion block at the end of `style.css`, the `Motion.*` calls in `app.js`, and the two motion entries in `sw.js` (or simply `git revert` the motion commit).

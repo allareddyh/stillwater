@@ -33,7 +33,18 @@
     while (days.has(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
     return n;
   }
-  const renderStreak = () => { $('#streakNum').textContent = streak(); };
+  // Streak number pops in when it changes. If it changes while the session screen covers the Today
+  // tab, the pop is held back and played when that screen closes, so it is actually seen.
+  let shownStreak = null, streakPending = false;
+  const renderStreak = () => {
+    const n = String(streak());
+    if (n === shownStreak) return;
+    const first = shownStreak === null;
+    const covered = !$('#player').classList.contains('hidden');
+    shownStreak = n;
+    if (covered && !first) streakPending = true;
+    Motion.setDigits($('#streakNum'), n, !first && !covered);
+  };
 
   // ---------- screen wake lock (keeps the screen on during sessions) ----------
   let wl = null;
@@ -71,6 +82,7 @@
     return Math.max(1, Math.round((words / 2.0 + pauses) / 60));
   };
 
+  let heroId = null, heroChanged = false;   // hero text replays its reveal when a new day comes up
   function renderToday() {
     const now = new Date();
     const h = now.getHours();
@@ -92,6 +104,8 @@
     $('#todayBlurb').textContent = todays.blurb;
     $('#todayMin').textContent = estMinutes(todays);
     $('#playToday').onclick = () => startSession(todays);
+    if (heroId && heroId !== todays.id) heroChanged = true;
+    heroId = todays.id;
 
     const list = $('#sessionList'); list.innerHTML = '';
     const addGroup = (label, items) => {
@@ -191,19 +205,64 @@
     P.seeking = false;
   });
 
+  // ---- player motion ----
+  const playerLineEl = () => $('#playerLine');
+  const setPauseLabel = (text, instant) => (instant ? Motion.setText : Motion.swapText)($('#pauseLbl'), text);
+  const lineSpan = (cls, text) => {
+    const el = document.createElement('span');
+    el.className = 't-stagger-line ' + cls; el.textContent = text;
+    return el;
+  };
+  function resetLine() {                         // new session: clear at once, no exit animation
+    const el = playerLineEl();
+    Motion.cancel(el); clearTimeout(P.prepTimer);
+    el.classList.remove('is-done', 'is-hiding', 'is-shown');
+    el.replaceChildren();
+  }
+  function showLine(text) {                      // one narration line rises in with blur
+    Motion.replaceStagger(playerLineEl(), box => {
+      box.classList.remove('is-done');
+      box.replaceChildren(...(text ? [lineSpan('t-stagger-line--1', text)] : []));
+    });
+  }
+  function showPrep() {                          // shown only if the recording is slow to start
+    Motion.replaceStagger(playerLineEl(), box => {
+      const t = document.createElement('span');
+      t.className = 't-shimmer'; t.dataset.text = 'Preparing your session…'; t.textContent = 'Preparing your session…';
+      const line = lineSpan('t-stagger-line--1', ''); line.appendChild(t);
+      box.replaceChildren(line);
+    });
+    P.prepShown = true;
+  }
+  function showDone() {                          // tick draws itself, then the closing words rise in
+    clearTimeout(P.prepTimer);
+    Motion.replaceStagger(playerLineEl(), box => {
+      box.classList.add('is-done');
+      const check = document.createElement('span');
+      check.className = 't-success-check'; check.setAttribute('data-state', 'out'); check.setAttribute('aria-hidden', 'true');
+      check.style.color = 'var(--acc)';
+      check.innerHTML = '<svg width="52" height="52" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 25l8 8 16-18"/></svg>';
+      box.replaceChildren(check, lineSpan('t-stagger-line--1 done-h', 'Well done.'), lineSpan('t-stagger-line--2 done-sub', 'Take a moment before you move on.'));
+      Motion.armCheck(check);
+      requestAnimationFrame(() => Motion.playCheck(check));
+    });
+  }
+
   function startTrack(s, tr) {
     const a = $('#narr');
     P.s = s; P.tr = tr; P.seeking = false; P.mode = 'track'; P.running = true; P.paused = false; P.done = false;
     P.t0 = Date.now(); P.cue = -1; P.startedMusic = false; P.token++;
     $('#playerTitle').textContent = s.title;
-    $('#playerLine').textContent = '';
+    resetLine();
     $('#playerBar').style.width = '0%';
     showSeek(true); paintSeek(0);
-    $('#playerPause').textContent = 'Pause';
+    setPauseLabel('Pause', true);
     $('#player').classList.remove('hidden');
     a.onerror = () => {
       if (!P.running || P.mode !== 'track') return;
-      a.onerror = null; delete TRACKS[s.id]; startSpeech(s); // track missing: use the live voice
+      a.onerror = null; delete TRACKS[s.id];
+      Motion.toast('Recorded session unavailable. Using the live voice instead.');
+      startSpeech(s); // track missing: use the live voice
     };
     a.ontimeupdate = () => {
       const t = a.currentTime;
@@ -211,8 +270,7 @@
       for (let i = 0; i < tr.cues.length; i++) { if (tr.cues[i].t <= t) k = i; else break; }
       if (k !== P.cue) {
         P.cue = k;
-        const el = $('#playerLine'); el.style.opacity = 0;
-        setTimeout(() => { el.textContent = k >= 0 ? tr.cues[k].text : ''; el.style.opacity = 1; }, 250);
+        showLine(k >= 0 ? tr.cues[k].text : '');
       }
       if (!P.seeking) paintSeek(t);
       if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && trackDur()) {
@@ -221,6 +279,13 @@
     };
     a.onloadedmetadata = () => paintSeek(a.currentTime);
     a.onended = finishSession;
+    // Slow start (big file, weak signal): after a short grace, say so with shimmering text.
+    P.playingSeen = false; P.prepShown = false;
+    a.onplaying = () => {
+      P.playingSeen = true; clearTimeout(P.prepTimer);
+      if (P.prepShown) { P.prepShown = false; if (P.cue < 0) showLine(''); }
+    };
+    P.prepTimer = setTimeout(() => { if (P.running && P.mode === 'track' && !P.playingSeen) showPrep(); }, 400);
     a.src = tr.file;
     const p = a.play(); if (p && p.catch) p.catch(() => {});
     if ('mediaSession' in navigator) {
@@ -240,9 +305,9 @@
     P.mode = 'speech'; showSeek(false);
     P.s = s; P.idx = 0; P.paused = false; P.running = true; P.t0 = Date.now(); P.token++;
     $('#playerTitle').textContent = s.title;
-    $('#playerLine').textContent = '';
+    resetLine();
     $('#playerBar').style.width = '0%';
-    $('#playerPause').textContent = 'Pause';
+    setPauseLabel('Pause', true);
     $('#player').classList.remove('hidden');
     P.startedMusic = false;
     if (settings.music && !Engine.isOn('music')) { Engine.setLayer('music', true, 0.4); P.startedMusic = true; }
@@ -256,9 +321,7 @@
     if (P.idx >= s.lines.length) return finishSession();
     const token = ++P.token;
     const [text, pause] = s.lines[P.idx];
-    const lineEl = $('#playerLine');
-    lineEl.style.opacity = 0;
-    setTimeout(() => { lineEl.textContent = text; lineEl.style.opacity = 1; }, 250);
+    showLine(text);
     $('#playerBar').style.width = Math.round((P.idx / s.lines.length) * 100) + '%';
 
     const next = () => {
@@ -279,10 +342,10 @@
 
   function finishSession() {
     P.running = false; P.token++;
-    $('#playerLine').textContent = 'Well done. Take a moment before you move on.';
+    showDone();
     $('#playerBar').style.width = '100%';
     showSeek(false); $('#playerBarWrap').classList.remove('hidden');
-    $('#playerPause').textContent = 'Close';
+    setPauseLabel('Close');
     P.done = true;
     logPractice((Date.now() - P.t0) / 60000, 'session', P.s.id);
     unlock();
@@ -298,8 +361,12 @@
     const wasRunning = P.running;
     P.running = false; P.paused = false; P.done = false;
     $('#player').classList.add('hidden');
+    Motion.cancel(playerLineEl()); clearTimeout(P.prepTimer);
     if (wasRunning && P.startedMusic) Engine.setLayer('music', false);
     unlock();
+    // Back on the Today tab: the new streak number pops in, and a new day's text rises in.
+    if (streakPending) { streakPending = false; Motion.setDigits($('#streakNum'), shownStreak, true); }
+    if (heroChanged) { heroChanged = false; Motion.replayStagger($('#heroText')); }
   }
 
   $('#playerClose').onclick = closeSession;
@@ -307,16 +374,16 @@
     if (!P.running) return closeSession();
     if (P.mode === 'track') {
       const a = $('#narr');
-      if (a.paused) { a.play(); $('#playerPause').textContent = 'Pause'; }
-      else { a.pause(); $('#playerPause').textContent = 'Resume'; }
+      if (a.paused) { a.play(); setPauseLabel('Pause'); }
+      else { a.pause(); setPauseLabel('Resume'); }
       return;
     }
     if (!P.paused) {
       P.paused = true; P.token++; clearTimeout(P.timer);
       if ('speechSynthesis' in window) speechSynthesis.cancel();
-      $('#playerPause').textContent = 'Resume';
+      setPauseLabel('Resume');
     } else {
-      P.paused = false; $('#playerPause').textContent = 'Pause'; runLine(); // replays the current line
+      P.paused = false; setPauseLabel('Pause'); runLine(); // replays the current line
     }
   };
 
@@ -355,7 +422,7 @@
     TIMERS.forEach(([m, label]) => {
       const b = document.createElement('button');
       b.className = 'chip' + (settings.timer === m ? ' on' : ''); b.textContent = label;
-      b.onclick = () => { settings.timer = m; save(); Engine.setTimer(m); renderTimers(); };
+      b.onclick = () => { settings.timer = m; save(); Engine.setTimer(m); renderTimers(); Motion.toast(m ? 'Sleep timer set for ' + label.toLowerCase() : 'Sleep timer off'); };
       box.appendChild(b);
     });
   }
@@ -411,7 +478,7 @@
     orb.style.transitionDuration = '0s'; orb.style.transform = 'scale(.55)'; void orb.offsetWidth;
     B.music = false;
     if (settings.bMusic && !Engine.isOn('music')) { Engine.setLayer('music', true, 0.35); B.music = true; }
-    $('#breatheBtn').textContent = 'Stop';
+    Motion.swapText($('#breatheLbl'), 'Stop');
     lock(); setMedia('Breathing');
     B.tick = setInterval(bMeta, 500); bMeta();
     bStep();
@@ -426,7 +493,7 @@
     orb.style.transitionDuration = dur + 's';
     if (ph === 'in') orb.style.transform = 'scale(1)';
     if (ph === 'out') orb.style.transform = 'scale(.55)';
-    $('#orbLabel').textContent = ph === 'in' ? 'Breathe in' : ph === 'out' ? 'Breathe out' : 'Hold';
+    Motion.swapText($('#orbLabel'), ph === 'in' ? 'Breathe in' : ph === 'out' ? 'Breathe out' : 'Hold');
     if (settings.bTone) {
       if (ph === 'in') Engine.tone(196, 294, dur);
       if (ph === 'out') Engine.tone(294, 196, dur);
@@ -445,9 +512,9 @@
     const elapsed = (performance.now() - B.t0) / 60000;
     B.on = false;
     const orb = $('#orb'); orb.style.transitionDuration = '2s'; orb.style.transform = 'scale(.55)';
-    $('#orbLabel').textContent = completed ? 'Well done' : 'Ready';
+    Motion.swapText($('#orbLabel'), completed ? 'Well done' : 'Ready');
     $('#breatheMeta').innerHTML = '&nbsp;';
-    $('#breatheBtn').textContent = 'Start';
+    Motion.swapText($('#breatheLbl'), 'Start');
     if (B.music) Engine.setLayer('music', false);
     unlock();
     if (completed || elapsed >= 1) logPractice(elapsed, 'breathe');
@@ -460,6 +527,12 @@
   $('#bMusic').onchange = e => { settings.bMusic = e.target.checked; save(); };
 
   // ---------- boot ----------
+  let bootRevealed = false;
+  function revealBoot() {
+    if (bootRevealed) return;
+    bootRevealed = true; heroChanged = false;
+    Motion.revealSkeleton($('#hero')); Motion.revealSkeleton($('#listWrap'));
+  }
   renderToday(); renderStreak(); renderTiles(); renderTimers(); renderBreatheChips();
   // recorded tracks (built with tools/build_audio.py); custom sessions appear in the list too
   fetch('audio/manifest.json', { cache: 'no-cache' })
@@ -471,7 +544,9 @@
       });
       renderToday();
     })
-    .catch(() => {});
+    .catch(() => {})
+    .then(() => revealBoot());           // reveal whether or not the manifest arrived
+  setTimeout(revealBoot, 3000);          // never leave the skeleton up longer than this
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }

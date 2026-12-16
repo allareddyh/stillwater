@@ -69,14 +69,14 @@ input[type=range]{width:100%;margin:12px 0 2px;accent-color:var(--acc);-webkit-u
 #orb{width:250px;height:250px;border-radius:50%;
   background:radial-gradient(circle at 35% 30%,#e3e9ff,#8fa6ff 45%,#5a60d4 100%);
   box-shadow:0 0 90px rgba(143,166,255,.5);transform:scale(.55);transition:transform 4s ease-in-out}
-#orbLabel{text-align:center;font-size:22px;font-weight:600;min-height:1.6em}
+.orbLabelRow{text-align:center;font-size:22px;font-weight:600;min-height:1.6em}
 
 .overlay{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:18px;padding:calc(env(safe-area-inset-top) + 30px) 28px calc(env(safe-area-inset-bottom) + 30px);
   background:radial-gradient(120% 80% at 50% 0%,#2b3072 0%,#12153a 55%,#080c1f 100%);text-align:center}
 .hidden{display:none!important}
 .close{all:unset;position:absolute;top:calc(env(safe-area-inset-top) + 14px);right:18px;font-size:22px;color:var(--mut);padding:10px;cursor:pointer}
-.line{font-size:25px;line-height:1.4;font-weight:500;min-height:7em;display:flex;align-items:center;transition:opacity .6s}
+.line{font-size:25px;line-height:1.4;font-weight:500;min-height:7em;display:flex;align-items:center}
 .bar{width:100%;max-width:340px;height:4px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .6s}
 .overlay .btn{max-width:240px}
@@ -101,3 +101,65 @@ input[type=range]{width:100%;margin:12px 0 2px;accent-color:var(--acc);-webkit-u
   gap:2px;color:var(--mut);cursor:pointer;font-size:11px}
 #tabbar button i{font-style:normal;font-size:20px;line-height:1}
 #tabbar button.on{color:var(--acc)}
+
+/* ============================================================
+   Motion (transitions.dev recipes live in motion.css; this maps them onto Stillwater)
+   ============================================================ */
+:root{
+  --shimmer-base:var(--mut); --shimmer-highlight:#fff;
+  --hero-text-min:146px;           /* tallest hero text block, so the card never changes size */
+}
+
+/* Streak number pop-in: keep the existing pill layout */
+.streak b.t-digit-group{display:flex;justify-content:center}
+
+/* Texts reveal: a third line (eyebrow, title, blurb). Replay snaps back without a reverse animation. */
+.t-stagger-line--3{transition-delay:calc(var(--stagger-stagger) * 2)}
+.t-stagger.is-reset .t-stagger-line{transition:none!important}
+.hero-text{min-height:var(--hero-text-min)}
+@media (min-width:390px){:root{--hero-text-min:124px}}  /* measured: tallest of the 30 days is 144px at <=360px wide, 121px from 390px */
+
+/* Skeleton: the real content stays in normal flow so the card sizes to it; the skeleton overlays it. */
+.hero .t-skel-content{position:relative;inset:auto}
+.hero .t-skel-skeleton{inset:0;padding:18px;display:flex;flex-direction:column;pointer-events:none}
+.sk{display:block;border-radius:8px;background:rgba(255,255,255,.14)}
+.sk-eye{width:96px;height:12px}
+.sk-title{width:68%;height:24px;margin-top:12px}
+.sk-line{width:100%;height:14px;margin-top:14px}
+.sk-short{width:72%;margin-top:8px}
+.sk-btn{margin-top:auto;height:48px;border-radius:999px}
+.list-skel{min-height:300px}
+.list-skel.is-revealed{min-height:0}
+.list-skel .t-skel-content{position:relative;inset:auto}
+.list-skel .t-skel-skeleton{inset:0 0 auto 0;pointer-events:none}
+.sk-row{height:66px;border-radius:16px;margin-bottom:8px}
+
+/* Learn more: the arrow also opens on keyboard focus and while pressed (touch has no hover) */
+.btn.t-learn{display:flex;align-items:center;justify-content:center;gap:6px}
+.t-learn:focus-visible .t-learn-chevron,.t-learn:active .t-learn-chevron{transform:translateX(var(--learn-shift));transition-duration:var(--learn-in)}
+.t-learn:focus-visible .t-learn-arm,.t-learn:active .t-learn-arm{transition-duration:var(--learn-in)}
+.t-learn:focus-visible .t-learn-arm-top,.t-learn:active .t-learn-arm-top{transform:rotate(var(--learn-spread))}
+.t-learn:focus-visible .t-learn-arm-bot,.t-learn:active .t-learn-arm-bot{transform:rotate(calc(var(--learn-spread) * -1))}
+
+/* Session closing: tick, headline, supporting line */
+.line.is-done{flex-direction:column;justify-content:center;gap:10px}
+.line.is-done .t-success-check{margin-bottom:4px}
+.done-h{font-size:30px;font-weight:600;letter-spacing:-.01em}
+.done-sub{font-size:19px;color:var(--mut)}
+
+/* Toast */
+.toast{position:fixed;left:0;right:0;margin:0 auto;width:max-content;max-width:calc(100% - 36px);z-index:40;
+  bottom:calc(var(--tab) + env(safe-area-inset-bottom) + 14px);pointer-events:none;
+  padding:12px 18px;border-radius:999px;font-size:14px;font-weight:500;text-align:center;
+  background:rgba(25,28,73,.94);border:1px solid var(--line);color:var(--ink);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+
+/* Reduced motion for the app's own (pre-existing) motion. The recipes carry their own guards. */
+@media (prefers-reduced-motion: reduce){
+  .tab.active{animation:none}
+  .btn:active{transform:none}
+  input[type=checkbox],input[type=checkbox]::after{transition:none}
+  .bar i{transition:none}
+  /* The breathing orb jumps between sizes instead of gliding; the text label still says what to do. */
+  #orb{transition:none!important}
+}

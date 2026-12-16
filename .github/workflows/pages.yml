@@ -56,7 +56,7 @@ jobs:
         run: |
           mkdir _site
           rsync -a --exclude '.git' --exclude '.github' --exclude '_site' --exclude 'tools' \
-                --exclude 'my_sessions' --exclude 'README.md' ./ _site/
+                --exclude 'my_sessions' --exclude 'docs' --exclude 'README.md' ./ _site/
           ls -la _site _site/audio 2>/dev/null | head -60
 
       - uses: actions/configure-pages@v5
